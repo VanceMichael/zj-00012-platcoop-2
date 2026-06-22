@@ -124,11 +124,14 @@ def apply_policies(
 
 def _build_final_amounts(
     platform_share: float, merchant_share: float, commission_amount: float,
-    policy_discount: float, cash_subsidy: float
-) -> Tuple[float, float]:
+    policy_discount: float, cash_subsidy: float, traffic_quota: float
+) -> Tuple[float, float, float, float, float]:
     final_merchant = round(merchant_share + policy_discount + cash_subsidy, 2)
     final_platform = round(platform_share - policy_discount - cash_subsidy, 2)
-    return final_merchant, final_platform
+    platform_cash_receivable = round(max(final_platform, 0.0), 2)
+    platform_cash_payable = round(max(-final_platform, 0.0), 2)
+    non_cash_benefit = round(traffic_quota, 2)
+    return final_merchant, final_platform, platform_cash_receivable, platform_cash_payable, non_cash_benefit
 
 
 def get_unsettled_transactions(
@@ -186,8 +189,8 @@ def create_settlement(
     policy_discount, cash_subsidy, traffic_quota, policy_items_data = apply_policies(
         applicable_policies, commission, total_amount
     )
-    final_merchant, final_platform = _build_final_amounts(
-        platform_share, merchant_share, commission, policy_discount, cash_subsidy
+    final_merchant, final_platform, platform_cash_recv, platform_cash_pay, non_cash_benefit = _build_final_amounts(
+        platform_share, merchant_share, commission, policy_discount, cash_subsidy, traffic_quota
     )
 
     settlement = Settlement(
@@ -201,9 +204,14 @@ def create_settlement(
         merchant_share=merchant_share,
         commission_amount=commission,
         policy_discount_amount=policy_discount,
-        subsidy_amount=cash_subsidy + traffic_quota,
+        cash_subsidy_amount=cash_subsidy,
+        traffic_quota_amount=traffic_quota,
+        subsidy_amount=cash_subsidy,
         final_merchant_receivable=final_merchant,
         final_platform_receivable=final_platform,
+        platform_cash_receivable=platform_cash_recv,
+        platform_cash_payable=platform_cash_pay,
+        non_cash_benefit_amount=non_cash_benefit,
         status=SettlementStatus.PENDING_RECONCILIATION,
         version=1 if not recalculate_from else (db.query(Settlement).filter(Settlement.id == recalculate_from).first().version + 1),
         is_recalculated=recalculate_from is not None

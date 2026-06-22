@@ -19,9 +19,14 @@ def statistics_by_merchant_scale(
         Merchant.scale,
         func.count(func.distinct(Settlement.merchant_id)).label("merchant_count"),
         func.coalesce(func.sum(Settlement.total_transaction_amount), 0.0).label("total_amount"),
-        func.coalesce(func.sum(Settlement.final_merchant_receivable), 0.0).label("total_receivable"),
+        func.coalesce(func.sum(Settlement.final_merchant_receivable), 0.0).label("total_merchant_receivable"),
+        func.coalesce(func.sum(Settlement.final_platform_receivable), 0.0).label("total_platform_receivable"),
+        func.coalesce(func.sum(Settlement.platform_cash_receivable), 0.0).label("total_platform_cash_recv"),
+        func.coalesce(func.sum(Settlement.platform_cash_payable), 0.0).label("total_platform_cash_pay"),
         func.coalesce(func.sum(Settlement.policy_discount_amount), 0.0).label("total_discount"),
-        func.coalesce(func.sum(Settlement.subsidy_amount), 0.0).label("total_subsidy")
+        func.coalesce(func.sum(Settlement.cash_subsidy_amount), 0.0).label("total_cash_subsidy"),
+        func.coalesce(func.sum(Settlement.subsidy_amount), 0.0).label("total_subsidy"),
+        func.coalesce(func.sum(Settlement.non_cash_benefit_amount), 0.0).label("total_non_cash_benefit")
     ).join(
         Settlement, Merchant.id == Settlement.merchant_id
     ).filter(
@@ -38,14 +43,19 @@ def statistics_by_merchant_scale(
 
     stats = []
     for row in results:
-        total_support = round(row.total_discount + row.total_subsidy, 2)
+        total_support = round(row.total_discount + row.total_cash_subsidy + row.total_non_cash_benefit, 2)
         stats.append(SettlementStatistics(
             merchant_scale=row.scale,
             merchant_count=row.merchant_count,
             total_transaction_amount=round(row.total_amount, 2),
-            total_merchant_receivable=round(row.total_receivable, 2),
+            total_merchant_receivable=round(row.total_merchant_receivable, 2),
+            total_platform_receivable=round(row.total_platform_receivable, 2),
+            total_platform_cash_receivable=round(row.total_platform_cash_recv, 2),
+            total_platform_cash_payable=round(row.total_platform_cash_pay, 2),
             total_policy_discount=round(row.total_discount, 2),
+            total_cash_subsidy=round(row.total_cash_subsidy, 2),
             total_subsidy=round(row.total_subsidy, 2),
+            total_non_cash_benefit=round(row.total_non_cash_benefit, 2),
             total_support_amount=total_support
         ))
     return stats
@@ -102,7 +112,7 @@ def micro_merchant_benefit_summary(db: Session) -> Dict[str, Any]:
     ).filter(
         Merchant.scale == MerchantScale.MICRO,
         Settlement.status != SettlementStatus.SUSPENDED,
-        (Settlement.policy_discount_amount > 0) | (Settlement.subsidy_amount > 0)
+        (Settlement.policy_discount_amount > 0) | (Settlement.cash_subsidy_amount > 0) | (Settlement.non_cash_benefit_amount > 0)
     ).scalar() or 0
 
     total_micro = db.query(func.count(Merchant.id)).filter(
@@ -116,7 +126,35 @@ def micro_merchant_benefit_summary(db: Session) -> Dict[str, Any]:
         Settlement.status != SettlementStatus.SUSPENDED
     ).scalar()
 
+    total_cash_subsidy = db.query(func.coalesce(func.sum(Settlement.cash_subsidy_amount), 0.0)).join(
+        Merchant, Merchant.id == Settlement.merchant_id
+    ).filter(
+        Merchant.scale == MerchantScale.MICRO,
+        Settlement.status != SettlementStatus.SUSPENDED
+    ).scalar()
+
     total_subsidy = db.query(func.coalesce(func.sum(Settlement.subsidy_amount), 0.0)).join(
+        Merchant, Merchant.id == Settlement.merchant_id
+    ).filter(
+        Merchant.scale == MerchantScale.MICRO,
+        Settlement.status != SettlementStatus.SUSPENDED
+    ).scalar()
+
+    total_non_cash_benefit = db.query(func.coalesce(func.sum(Settlement.non_cash_benefit_amount), 0.0)).join(
+        Merchant, Merchant.id == Settlement.merchant_id
+    ).filter(
+        Merchant.scale == MerchantScale.MICRO,
+        Settlement.status != SettlementStatus.SUSPENDED
+    ).scalar()
+
+    total_platform_cash_recv = db.query(func.coalesce(func.sum(Settlement.platform_cash_receivable), 0.0)).join(
+        Merchant, Merchant.id == Settlement.merchant_id
+    ).filter(
+        Merchant.scale == MerchantScale.MICRO,
+        Settlement.status != SettlementStatus.SUSPENDED
+    ).scalar()
+
+    total_platform_cash_pay = db.query(func.coalesce(func.sum(Settlement.platform_cash_payable), 0.0)).join(
         Merchant, Merchant.id == Settlement.merchant_id
     ).filter(
         Merchant.scale == MerchantScale.MICRO,
@@ -128,6 +166,11 @@ def micro_merchant_benefit_summary(db: Session) -> Dict[str, Any]:
         "benefited_micro_merchants": micro_count,
         "benefit_rate": round((micro_count / total_micro * 100), 2) if total_micro > 0 else 0,
         "total_policy_discount": round(total_discount, 2),
+        "total_cash_subsidy": round(total_cash_subsidy, 2),
         "total_subsidy": round(total_subsidy, 2),
-        "total_support": round(total_discount + total_subsidy, 2)
+        "total_non_cash_benefit": round(total_non_cash_benefit, 2),
+        "total_support": round(total_discount + total_cash_subsidy + total_non_cash_benefit, 2),
+        "platform_cash_receivable": round(total_platform_cash_recv, 2),
+        "platform_cash_payable": round(total_platform_cash_pay, 2),
+        "net_platform_cash": round(total_platform_cash_recv - total_platform_cash_pay, 2)
     }

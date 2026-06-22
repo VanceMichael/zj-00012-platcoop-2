@@ -146,9 +146,14 @@ class Settlement(SettlementBase):
     merchant_share: float
     commission_amount: float
     policy_discount_amount: float
+    cash_subsidy_amount: float
+    traffic_quota_amount: float
     subsidy_amount: float
     final_merchant_receivable: float
     final_platform_receivable: float
+    platform_cash_receivable: float
+    platform_cash_payable: float
+    non_cash_benefit_amount: float
     status: SettlementStatus
     version: int
     is_recalculated: bool
@@ -178,8 +183,13 @@ class SettlementStatistics(BaseModel):
     merchant_count: int
     total_transaction_amount: float
     total_merchant_receivable: float
+    total_platform_receivable: float
+    total_platform_cash_receivable: float
+    total_platform_cash_payable: float
     total_policy_discount: float
+    total_cash_subsidy: float
     total_subsidy: float
+    total_non_cash_benefit: float
     total_support_amount: float
 
 
